@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Smart Parking • Dashboard</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <!-- Header -->
+  <header class="dashboard-header">
+    <nav class="navbar">
+      <a href="#" class="app-logo">Smart Parking</a>
+      <div class="header-actions">
+        <button class="btn btn-add" onclick="showVehicleForm()">
+          <span>+</span> Add Vehicle
+        </button>
+        <button class="btn btn-logout" onclick="logout()">Logout</button>
+      </div>
+    </nav>
+  </header>
+
+  <!-- Vehicle Form -->
+  <div class="vehicle-form" id="vehicleForm">
+    <h2 id="formTitle">Add New Vehicle</h2>
+    <form id="vehicleFormContent">
+      <div class="form-grid">
+        <div class="form-group">
+          <label for="plate_number">Plate Number *</label>
+          <input type="text" id="plate_number" placeholder="B 1234 ABC" required>
+        </div>
+        <div class="form-group">
+          <label for="vehicle_type">Vehicle Type *</label>
+          <select id="vehicle_type" required>
+            <option value="">Select type</option>
+            <option value="Mobil">Mobil</option>
+            <option value="Motor">Motor</option>
+            <option value="Truk">Truk</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label for="brand">Brand *</label>
+          <input type="text" id="brand" placeholder="Toyota, Honda, etc." required>
+        </div>
+        <div class="form-group">
+          <label for="color">Color *</label>
+          <input type="text" id="color" placeholder="Red, Blue, Black, etc." required>
+        </div>
+        <div class="form-group full-width">
+          <label for="owner_name">Owner Name *</label>
+          <input type="text" id="owner_name" placeholder="Full name of vehicle owner" required>
+        </div>
+      </div>
+      <button type="submit" class="btn">Save Vehicle</button>
+      <button type="button" class="btn" style="background:#6b7280;" onclick="hideVehicleForm()">Cancel</button>
+    </form>
+  </div>
+
+  <!-- Vehicles List -->
+  <section class="vehicles-section">
+    <h2 class="section-title">My Vehicle Fleet</h2>
+    <div class="vehicles-grid" id="vehiclesGrid">
+      <!-- Vehicles will be loaded here -->
+    </div>
+  </section>
+
+  <script src="js/main.js"></script>
+  <script>
+    let currentEditId = null;
+
+    // Check authentication
+    if (!getToken()) {
+      window.location.href = 'index.html';
+    }
+
+    // Load vehicles
+    async function loadVehicles() {
+      try {
+        const vehicles = await getVehicles();
+        const grid = document.getElementById('vehiclesGrid');
+        
+        if (vehicles.length === 0) {
+          grid.innerHTML = '<div class="empty-state"><h3>Your parking lot is empty</h3><p>Add your first vehicle to get started!</p></div>';
+          return;
+        }
+        
+        grid.innerHTML = vehicles.map(vehicle => `
+          <div class="vehicle-card">
+            <div class="vehicle-header">
+              <div class="vehicle-status ${vehicle.is_parked ? 'status-parked' : 'status-available'}">
+                ${vehicle.is_parked ? '🅿️ Parked' : '🚗 Available'}
+              </div>
+              <div class="plate-number">${vehicle.plate_number}</div>
+              <span class="vehicle-type">${vehicle.vehicle_type}</span>
+            </div>
+            <div class="vehicle-body">
+              <div class="vehicle-info">
+                <div class="info-row">
+                  <span class="info-label">Brand:</span>
+                  <span class="info-value">${vehicle.brand}</span>
+                </div>
+                <div class="info-row">
+                  <span class="info-label">Color:</span>
+                  <span class="info-value">${vehicle.color}</span>
+                </div>
+                <div class="info-row">
+                  <span class="info-label">Owner:</span>
+                  <span class="info-value">${vehicle.owner_name}</span>
+                </div>
+              </div>
+              
+              ${vehicle.is_parked ? `
+                <div class="parking-info">
+                  <div class="info-row">
+                    <span class="info-label">Spot:</span>
+                    <span class="info-value">${vehicle.parking_spot || 'N/A'}</span>
+                  </div>
+                  <div class="info-row">
+                    <span class="info-label">Entry:</span>
+                    <span class="info-value">${formatDateTime(vehicle.entry_time)}</span>
+                  </div>
+                </div>
+              ` : ''}
+              
+              <div class="card-actions">
+                ${vehicle.is_parked ? 
+                  `<button class="action-btn unpark-btn" onclick="unparkVehicleConfirm(${vehicle.id})">Unpark</button>` :
+                  `<button class="action-btn park-btn" onclick="parkVehiclePrompt(${vehicle.id})">Park</button>`
+                }
+                <button class="action-btn edit-btn" onclick="editVehicle(${vehicle.id})">Edit</button>
+                <button class="action-btn delete-btn" onclick="deleteVehicleConfirm(${vehicle.id})">Delete</button>
+              </div>
+            </div>
+          </div>
+        `).join('');
+      } catch (error) {
+        document.getElementById('vehiclesGrid').innerHTML = '<div class="empty-state"><h3>Failed to load vehicles</h3><p>Please try again later</p></div>';
+      }
+    }
+
+    // Form functions
+    function showVehicleForm() {
+      document.getElementById('formTitle').textContent = 'Add New Vehicle';
+      document.getElementById('vehicleForm').style.display = 'block';
+      resetForm();
+      currentEditId = null;
+    }
+
+    function hideVehicleForm() {
+      document.getElementById('vehicleForm').style.display = 'none';
+    }
+
+    function resetForm() {
+      document.getElementById('plate_number').value = '';
+      document.getElementById('vehicle_type').value = '';
+      document.getElementById('brand').value = '';
+      document.getElementById('color').value = '';
+      document.getElementById('owner_name').value = '';
+    }
+
+    function editVehicle(id) {
+      currentEditId = id;
+      document.getElementById('formTitle').textContent = 'Edit Vehicle';
+      document.getElementById('vehicleForm').style.display = 'block';
+      // In production, you'd fetch and populate the form
+    }
+
+    async function deleteVehicleConfirm(id) {
+      if (confirm('Are you sure you want to delete this vehicle? This action cannot be undone.')) {
+        try {
+          await deleteVehicle(id);
+          loadVehicles();
+        } catch (error) {
+          alert('Failed to delete vehicle: ' + error.message);
+        }
+      }
+    }
+
+    async function parkVehiclePrompt(id) {
+      const spot = prompt('Enter parking spot (e.g., A1, B5):');
+      if (spot) {
+        try {
+          await parkVehicle(id, spot.trim());
+          loadVehicles();
+        } catch (error) {
+          alert('Failed to park vehicle: ' + error.message);
+        }
+      }
+    }
+
+    async function unparkVehicleConfirm(id) {
+      if (confirm('Are you sure you want to unpark this vehicle?')) {
+        try {
+          await unparkVehicle(id);
+          loadVehicles();
+        } catch (error) {
+          alert('Failed to unpark vehicle: ' + error.message);
+        }
+      }
+    }
+
+    // Form submission
+    document.getElementById('vehicleFormContent').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      
+      const vehicleData = {
+        plate_number: document.getElementById('plate_number').value,
+        vehicle_type: document.getElementById('vehicle_type').value,
+        brand: document.getElementById('brand').value,
+        color: document.getElementById('color').value,
+        owner_name: document.getElementById('owner_name').value
+      };
+      
+      try {
+        if (currentEditId) {
+          await updateVehicle(currentEditId, vehicleData);
+        } else {
+          await createVehicle(vehicleData);
+        }
+        hideVehicleForm();
+        loadVehicles();
+      } catch (error) {
+        alert('Error saving vehicle: ' + error.message);
+      }
+    });
+
+    // Logout
+    function logout() {
+      clearAuth();
+      window.location.href = 'index.html';
+    }
+
+    // Initialize
+    loadVehicles();
+  </script>
+</body>
+</html>
